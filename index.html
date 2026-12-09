@@ -596,10 +596,11 @@
         <div class="f sm"><label>Tier</label><select id="libTier"><option value="">All tiers</option></select></div>
         <div class="f sm"><label>Effect</label><select id="libEffect"><option value="">All effects</option></select></div>
         <div class="f sm"><label>Status</label><select id="libStatus">
-          <option value="active">Active (not retired)</option><option value="never">Never dealt</option><option value="dealt">Dealt at least once</option>
-          <option value="hands">In someone's hand now</option><option value="review">Needs review (drafted for you)</option><option value="noart">No art yet</option><option value="retired">Retired</option><option value="all">Everything</option></select></div>
+          <option value="active">Active (not archived)</option><option value="never">Never dealt</option><option value="dealt">Dealt at least once</option>
+          <option value="hands">In someone's hand now</option><option value="review">Needs review (drafted for you)</option><option value="noart">No art yet</option><option value="retired">Archived (saved for later seasons)</option><option value="all">Everything</option></select></div>
       </div>
       <div class="hint" id="libCount" style="margin:0 0 10px"></div>
+      <div class="row" style="align-items:center;gap:12px;margin:0 0 12px"><span class="hint" id="libPool" style="margin:0"></span><button class="btn ghost hidden" id="libArchiveArtless" style="padding:7px 12px"></button></div>
       <div class="lib-scroll"><div class="hand mini" id="library"></div></div>
       <div class="row lib-pager" id="libPager" style="align-items:center;justify-content:center;gap:12px;margin-top:10px"><button class="btn ghost" id="libPrev" style="padding:6px 12px">‹ Prev</button><span class="muted" id="libPage"></span><button class="btn ghost" id="libNext" style="padding:6px 12px">Next ›</button></div>
       <div id="libMsg"></div>
@@ -734,7 +735,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-10-08-02';
+  const BUILD = '2026-12-09-01';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -1464,15 +1465,19 @@
     const all = libRows.filter(libFilter), pages = Math.max(1, Math.ceil(all.length / LIB_PAGE));
     libPageNo = Math.min(libPageNo, pages - 1); const shown = all.slice(libPageNo * LIB_PAGE, libPageNo * LIB_PAGE + LIB_PAGE);
     $('libCount').textContent = libRows.length ? `${all.length} of ${libRows.length} designs match` : '';
+    // what booster packs and dealing can actually draw from: not archived, not awaiting review
+    const pool = libRows.filter(l => !l.retired && !l.review), artless = libRows.filter(l => !l.retired && !l.image);
+    $('libPool').innerHTML = libRows.length ? 'In the pool this season: ' + Object.keys(TIERS).map(t => `<span class="tag tier-${t}">${pool.filter(l => (l.tier || 'common') === t).length} ${TIERS[t]}</span>`).join(' ') : '';
+    $('libArchiveArtless').textContent = `Archive all ${artless.length} without art`; $('libArchiveArtless').classList.toggle('hidden', !artless.length);
     $('libPage').textContent = all.length ? `${libPageNo * LIB_PAGE + 1}–${libPageNo * LIB_PAGE + shown.length} of ${all.length} · page ${libPageNo + 1} / ${pages}` : 'No cards match';
     $('libPrev').disabled = libPageNo === 0; $('libNext').disabled = libPageNo >= pages - 1; $('libPager').classList.toggle('hidden', !libRows.length);
     $('library').innerHTML = shown.map(l => tcgHTML({ ...l, status: l.retired ? 'retired' : '' }, `
-      <div class="lib-meta">Dealt <b>${l.times_dealt}</b>× · <b>${l.in_play}</b>${l.max_copies ? ` / ${l.max_copies}` : ''} in hands${l.max_copies && l.in_play >= l.max_copies ? ' · <span class="tag lock">capped</span>' : ''}${l.review ? ' · <span class="tag lock" title="drafted by the scorer; approve or edit it before it can be dealt">needs review</span>' : ''}${l.retired ? ' · <span class="tag wait">retired</span>' : ''}</div>
+      <div class="lib-meta">Dealt <b>${l.times_dealt}</b>× · <b>${l.in_play}</b>${l.max_copies ? ` / ${l.max_copies}` : ''} in hands${l.max_copies && l.in_play >= l.max_copies ? ' · <span class="tag lock">capped</span>' : ''}${l.review ? ' · <span class="tag lock" title="drafted by the scorer; approve or edit it before it can be dealt">needs review</span>' : ''}${l.retired ? ' · <span class="tag wait">archived</span>' : ''}</div>
       <div class="row">
         ${l.retired ? '' : `<div class="f"><select class="lib-owner">${ownerOpts}</select></div><div><button class="btn lib-deal" data-id="${l.id}" style="padding:8px 12px">Deal</button></div>`}
         <div><button class="btn ghost lib-edit" data-id="${l.id}" style="padding:7px 10px">Edit</button></div>
         ${l.review ? `<div><button class="btn lib-approve" data-id="${l.id}" style="padding:7px 10px">Approve</button></div>` : ''}
-        <div><button class="btn ghost lib-retire" data-id="${l.id}" data-retired="${l.retired}" style="padding:7px 10px">${l.retired ? 'Restore' : 'Retire'}</button></div>
+        <div><button class="btn ghost lib-retire" data-id="${l.id}" data-retired="${l.retired}" style="padding:7px 10px">${l.retired ? 'Restore' : 'Archive'}</button></div>
       </div>`)).join('')
       || `<div class="empty" style="grid-column:1/-1">${libRows.length ? 'No designs match those filters.' : 'The library is empty. Design a card below — it lands here and can be dealt every season after.'}</div>`;
     fitCards($('library'));
@@ -1499,9 +1504,20 @@
       } else {
         const retired = ret.dataset.retired !== 'true';
         await rpc('admin_retire_library_card', { p_admin_pin: apin(), p_id: Number(ret.dataset.id), p_retired: retired });
-        msg('libMsg', retired ? 'Retired from the pool (kept for history).' : 'Back in the pool.', 'ok'); await loadLibrary();
+        msg('libMsg', retired ? 'Archived: out of the pool, kept for later seasons.' : 'Back in the pool.', 'ok'); await loadLibrary();
       }
     } catch (err) { msg('libMsg', err.message, 'err'); }
+  });
+  // Bulk archive: every active design with no artwork goes out of the pool (never deleted; Restore brings one back).
+  $('libArchiveArtless').addEventListener('click', async () => {
+    const todo = libRows.filter(l => !l.retired && !l.image); if (!todo.length) return;
+    if (!confirm(`Archive ${todo.length} card designs that have no art?\n\nThey leave the pool (no dealing, no booster packs) but are kept for later seasons. You can restore any of them from Status → Archived.`)) return;
+    const btn = $('libArchiveArtless'); btn.disabled = true; let done = 0;
+    try {
+      for (const l of todo) { await rpc('admin_retire_library_card', { p_admin_pin: apin(), p_id: l.id, p_retired: true }); done++; btn.textContent = `Archiving… ${done} / ${todo.length}`; }
+      msg('libMsg', `Archived ${done} designs without art. They are under Status → Archived, ready for a later season.`, 'ok');
+    } catch (err) { msg('libMsg', `Archived ${done} of ${todo.length}, then stopped: ${err.message}`, 'err'); }
+    btn.disabled = false; await loadLibrary();
   });
   async function loadAdminCards() {
     if (!$('adminPin').value) return;
