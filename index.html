@@ -735,7 +735,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-09-01';
+  const BUILD = '2026-12-09-02';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -1334,9 +1334,14 @@
   // what gets stored: a video as-is (its pan/zoom rides in params._art), a still with the chosen crop baked in, or null = keep the library art
   function dcImageOut() {
     if (dcArtVideo) return dcImageData;
-    if ($('dcFull').checked) return dcImageData;
+    if ($('dcFull').checked) return dcArtImg && dcImageData ? wholeCardOut() : dcImageData;
     if (dcArtImg && (dcArtDirty || dcImageData)) return bakeArt();
     return dcImageData;
+  }
+  function wholeCardOut() {                                // a hand-ticked whole-card image: stored 760px wide
+    const k = Math.min(1, 760 / dcArtImg.naturalWidth), cv = document.createElement('canvas');
+    cv.width = Math.round(dcArtImg.naturalWidth * k); cv.height = Math.round(dcArtImg.naturalHeight * k);
+    cv.getContext('2d').drawImage(dcArtImg, 0, 0, cv.width, cv.height); return cv.toDataURL('image/jpeg', 0.84);
   }
   const ART_W = 640, ART_H = 502;                          // baked art size, the art window's 85.5 : 67 aspect
   function bakeArt() {                                     // same placement math as the CSS preview, painted onto the art window's dark backing
@@ -1410,7 +1415,7 @@
       rd.onload = () => {
         dcImageData = rd.result; dcArtVideo = true; dcArtImg = null; dcArtSrc = null; dcArt = { x: .5, y: .5, s: 1 }; dcArtDirty = true;
         const v = document.createElement('video'); v.muted = true; v.preload = 'metadata';
-        v.onloadedmetadata = () => { dcArtDims = { w: v.videoWidth, h: v.videoHeight }; if (v.videoHeight / v.videoWidth > 1.25) $('dcFull').checked = true; dcSync(); };
+        v.onloadedmetadata = () => { dcArtDims = { w: v.videoWidth, h: v.videoHeight }; dcSync(); };
         v.src = dcImageData; dcSync();
         msg('dcMsg', `Animated art loaded (${mb.toFixed(1)} MB). It plays muted on a loop wherever the card appears.`, 'ok');
       };
@@ -1418,13 +1423,13 @@
     }
     const img = new Image(), url = URL.createObjectURL(f);
     img.onload = () => {
-      const full = img.height / img.width > 1.25;        // printed cards are portrait; plain artwork is square-ish
-      if (full) $('dcFull').checked = true;
+      // (Dec 9 2026) Portrait art used to auto-tick "the image is the whole card", which drew it over the frame with no border.
+      // Art always goes in the frame's window now; the whole-card box is only ever ticked by hand.
       // keep a copy no wider than 1600px as the crop source (drag/zoom in the preview); the stored JPEG is baked from it on save
-      const k = Math.min(1, (full ? 760 : 1600) / img.width), cv = document.createElement('canvas');
+      const k = Math.min(1, 1600 / img.width), cv = document.createElement('canvas');
       cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      dcImageData = cv.toDataURL('image/jpeg', full ? 0.84 : 0.92); URL.revokeObjectURL(url);
+      dcImageData = cv.toDataURL('image/jpeg', 0.92); URL.revokeObjectURL(url);
       dcArtVideo = false; dcArt = { x: .5, y: .5, s: 1 }; dcArtDirty = true; dcArtSrc = dcImageData;
       dcArtImg = new Image(); dcArtImg.onload = () => { dcArtDims = { w: dcArtImg.naturalWidth, h: dcArtImg.naturalHeight }; dcSync(); }; dcArtImg.src = dcImageData;
     };
