@@ -371,6 +371,8 @@
   .libbar{align-items:flex-end;margin-bottom:8px}
   .libbar .f.sm{flex:0 1 160px}
   .tcg-foot .fx:last-child{margin-bottom:0}
+  .card-copy{margin-left:auto;background:none;border:1px solid var(--line);color:var(--ink);border-radius:5px;padding:3px 9px;font:inherit;font-style:normal;font-size:12px;cursor:pointer;white-space:nowrap}
+  .card-copy:hover{border-color:var(--gold);color:var(--gold)} .card-copy:disabled{opacity:.6;cursor:progress}
   .tcg-foot .f{flex:1 1 140px}
   .tcg.full{display:block;aspect-ratio:auto;padding:0;background:none;box-shadow:0 22px 44px -18px rgba(0,0,0,.95)}
   .tcg.full::before,.tcg.full::after{display:none}
@@ -735,7 +737,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-09-02';
+  const BUILD = '2026-12-09-03';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -818,7 +820,7 @@
   };
   function tcgHTML(c, foot, bare = false) {
     const e = EFFECTS[c.effect] || EFFECTS.custom;
-    const footHTML = bare ? '' : `<div class="tcg-foot"><div class="fx">${tierTag(c.tier)} ${costTag(c.cost)}${c.params && c.params.major_only ? ' <span class="tag tier-mythic" title="only at the Masters, PGA, U.S. Open, The Open or THE PLAYERS">majors only</span>' : ''}${c.params && c.params.requires_tag === 'nantz' ? ' <span class="tag in" title="only in a week Jim Nantz is on the CBS call">Nantz weeks only</span>' : ''} ⚙ ${esc(e.sum(c.params || {}))}</div>${foot || ''}</div>`;   // what the engine will do, kept off the card face
+    const footHTML = bare ? '' : `<div class="tcg-foot"><div class="fx">${tierTag(c.tier)} ${costTag(c.cost)}${c.params && c.params.major_only ? ' <span class="tag tier-mythic" title="only at the Masters, PGA, U.S. Open, The Open or THE PLAYERS">majors only</span>' : ''}${c.params && c.params.requires_tag === 'nantz' ? ' <span class="tag in" title="only in a week Jim Nantz is on the CBS call">Nantz weeks only</span>' : ''} ⚙ ${esc(e.sum(c.params || {}))} <button type="button" class="card-copy" title="Copy this card as a picture, ready to paste into Discord, a text or an email">⧉ Copy picture</button></div>${foot || ''}</div>`;   // what the engine will do, kept off the card face
     if (c.full_card && c.image) return `<div class="cardwrap"><div class="tcg full ${c.status || ''}">${artEl(c.image, '', c.name)}</div>${footHTML}</div>`;
     const tier = TIERS[c.tier] ? c.tier : 'common', top = tier === 'legendary' || tier === 'mythic';
     const num = String(c.library_id || c.id || 0).padStart(3, '0');
@@ -901,7 +903,92 @@
   }
   if (document.fonts?.ready) document.fonts.ready.then(() => fitCards());
   document.fonts?.addEventListener?.('loadingdone', () => fitCards());   // a font weight arriving after a card rendered changes its width — measure again
-  window.__mgl = { tcgHTML, fitCards, openPackUI, dcSetArt: src => { dcArtVideo = false; dcArtSrc = src; dcArt = { x: .5, y: .5, s: 1 }; dcArtDirty = true; dcArtImg = new Image(); dcArtImg.onload = () => { dcArtDims = { w: dcArtImg.naturalWidth, h: dcArtImg.naturalHeight }; dcSync(); }; dcArtImg.src = src; }, dcImageOut: () => dcImageOut(), dcArtState: () => dcArt, libTest: rows => { libRows = rows; libPageNo = 0; renderLibrary(); } };   // exposed for design previews / tests in the browser console
+  // ---- copy a card as a picture (Dec 9 2026, George: "copy the card and paste it so I can share" — the whole card, not just the art).
+  // The card is cloned into an off-screen 512px stage, fitted like any other card, then drawn at 2× through an SVG <foreignObject>,
+  // so the picture is exactly what the page shows: frame, art, lettering, tees, foil. An SVG image may not load outside files, so the
+  // frame, the web fonts and the tee/stag symbols are inlined first. Whole-card images are copied as they are.
+  const SHOT_W = 512, SHOT_K = 2;
+  const blobToURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+  const urlCache = new Map();
+  const asDataURL = url => {
+    if (/^data:/.test(url)) return Promise.resolve(url);
+    if (!urlCache.has(url)) urlCache.set(url, fetch(url).then(r => { if (!r.ok) throw new Error('Could not load ' + url); return r.blob(); }).then(blobToURL));
+    return urlCache.get(url);
+  };
+  let shotFonts = null;
+  const fontCSS = () => shotFonts || (shotFonts = (async () => {   // the Latin faces of the three card fonts, each file inlined
+    const link = document.querySelector('link[href*="fonts.googleapis.com/css"]'); if (!link) return '';
+    const css = await (await fetch(link.href)).text(), out = [];
+    for (const m of css.matchAll(/\/\*\s*([\w-]+)\s*\*\/\s*(@font-face\s*\{[^}]*\})/g)) {
+      if (m[1] !== 'latin' || !/font-family:\s*'(Cinzel|EB Garamond|Marcellus)'/.test(m[2])) continue;
+      const u = m[2].match(/url\((https:[^)]+)\)/); out.push(u ? m[2].replace(u[1], await asDataURL(u[1])) : m[2]);
+    }
+    return out.join('\n');
+  })().catch(() => ''));                                           // no fonts = the picture falls back to Georgia rather than failing
+  const canvasBlob = cv => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('This browser would not export the picture.')), 'image/png'));
+  function mediaCanvas(el) {                                       // a still, or the frame a video is showing right now
+    const w = el.naturalWidth || el.videoWidth, h = el.naturalHeight || el.videoHeight; if (!w || !h) throw new Error('The art has not finished loading yet. Try again in a moment.');
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(el, 0, 0, w, h); return cv;
+  }
+  async function cardShot(wrap) {
+    const whole = wrap.querySelector('.tcg.full > img, .tcg.full > video');
+    if (whole) return canvasBlob(mediaCanvas(whole));
+    const src = wrap.querySelector('.mc'); if (!src) throw new Error('There is no card here to copy.');
+    const tier = [...src.classList].find(c => c.startsWith('tier-')) || 'tier-common';
+    const mc = src.cloneNode(true);
+    mc.className = `mc ${tier} tilting`;                           // no status dimming; "tilting" freezes the foil so it can be posed below
+    mc.removeAttribute('data-ro'); mc.style.transform = ''; mc.style.filter = 'none';
+    mc.style.setProperty('--hx', '50%'); mc.style.setProperty('--hy', '50%');   // sheen across the middle of the card
+    const frame = mc.querySelector('.mc-frame'), frameURL = await asDataURL(frame.src);
+    frame.src = frameURL; if (mc.querySelector('.holo')) mc.style.setProperty('--frame', `url("${frameURL}")`);   // the foil's mask; skipped on Common/Rare to keep the SVG small
+    const live = src.querySelector('.mc-art > img, .mc-art > video'), art = mc.querySelector('.mc-art > img, .mc-art > video');
+    if (live && art) {
+      const still = document.createElement('img'); still.style.cssText = live.style.cssText; still.alt = '';
+      still.src = live.tagName === 'VIDEO' ? mediaCanvas(live).toDataURL('image/jpeg', 0.92) : await asDataURL(live.currentSrc || live.src);
+      art.replaceWith(still); await still.decode();
+    }
+    const stage = document.createElement('div'); stage.style.cssText = `position:fixed;left:-10000px;top:0;width:${SHOT_W}px;pointer-events:none`;
+    stage.appendChild(mc); document.body.appendChild(stage);
+    try {
+      const [fonts] = await Promise.all([fontCSS(), frame.decode(), document.fonts?.ready]);
+      fitCard(mc);
+      const W = SHOT_W, H = mc.offsetHeight, box = document.createElement('div'), st = document.createElement('style');
+      st.textContent = fonts + '\n' + [...document.querySelectorAll('style')].map(x => x.textContent).join('\n');
+      box.style.cssText = `width:${W}px;height:${H}px`;
+      box.innerHTML = `<svg width="0" height="0" style="position:absolute">${['tee', 'stag'].map(id => document.getElementById(id)?.outerHTML || '').join('')}</svg>`;
+      box.prepend(st); box.appendChild(mc);
+      const xml = new XMLSerializer().serializeToString(box);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * SHOT_K}" height="${H * SHOT_K}" viewBox="0 0 ${W} ${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${xml}</foreignObject></svg>`;
+      const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await im.decode();
+      const cv = document.createElement('canvas'); cv.width = W * SHOT_K; cv.height = H * SHOT_K;
+      cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+      return await canvasBlob(cv);
+    } finally { stage.remove(); }
+  }
+  // Clipboard first (paste straight into Discord); if the browser refuses, the picture is downloaded instead so it is never lost.
+  async function copyCard(wrap) {
+    const shot = cardShot(wrap);
+    try {
+      if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error('no clipboard');
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': shot })]); }       // promise form keeps the click's permission while the picture renders
+      catch (e) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await shot })]); }
+      return 'copied';
+    } catch (e) {
+      const blob = await shot;                                     // a rendering failure surfaces here and goes to the caller
+      const name = (wrap.querySelector('.mc-title')?.dataset.text || 'card').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'card';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.png'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      return 'saved';
+    }
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('.card-copy'); if (!b || b.disabled) return;
+    e.preventDefault(); const label = '⧉ Copy picture'; b.disabled = true; b.textContent = 'Copying…';
+    try { b.textContent = await copyCard(b.closest('.cardwrap')) === 'copied' ? '✓ Copied — paste it anywhere' : '✓ Saved to Downloads'; }
+    catch (err) { b.textContent = '✗ ' + (err.message || 'Could not copy'); }
+    b.disabled = false; setTimeout(() => { if (b.isConnected) b.textContent = label; }, 3500);
+  });
+  window.__mgl = { tcgHTML, fitCards, openPackUI, cardShot, copyCard, dcSetArt: src => { dcArtVideo = false; dcArtSrc = src; dcArt = { x: .5, y: .5, s: 1 }; dcArtDirty = true; dcArtImg = new Image(); dcArtImg.onload = () => { dcArtDims = { w: dcArtImg.naturalWidth, h: dcArtImg.naturalHeight }; dcSync(); }; dcArtImg.src = src; }, dcImageOut: () => dcImageOut(), dcArtState: () => dcArt, libTest: rows => { libRows = rows; libPageNo = 0; renderLibrary(); } };   // exposed for design previews / tests in the browser console
   if (/[?&]zones=1/.test(location.search)) document.documentElement.classList.add('zones');   // ?zones=1 outlines every text box on the cards (for tuning the frames)
   let fitTimer; window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitCards(), 150); });
 
