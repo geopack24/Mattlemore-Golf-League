@@ -513,7 +513,17 @@
 
   <!-- ================= PICK A GOLFER (opened from This Week) ================= -->
   <section id="view-pick" class="hidden">
-    <div class="card">
+    <div class="card hidden" id="pkDone">
+      <h2 id="pkDoneTitle"></h2>
+      <p class="sub" id="pkDoneSub"></p>
+      <p style="margin:0 0 16px;font-size:18px">Do you want to play any cards this week?</p>
+      <div class="row" style="align-items:center">
+        <div><button class="btn" id="pkToCards">Go to my cards</button></div>
+        <div><button class="btn ghost" id="pkNoCards">No cards this week</button></div>
+      </div>
+      <div class="hint">You have 3 tees to spend per tournament. Cards you play stay hidden from everyone else until lock.</div>
+    </div>
+    <div class="card" id="pkCard">
       <div class="row" style="align-items:center;justify-content:space-between">
         <h2 id="pkTitle" style="margin:0">Choose your golfer</h2>
         <div><button class="btn ghost" id="pkBack">‹ Back to This Week</button></div>
@@ -778,7 +788,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-10-01';
+  const BUILD = '2026-12-10-02';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -1034,6 +1044,7 @@
   let fitTimer; window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitCards(), 150); });
 
   const views = ['board','pick','standings','mine','cards','season','stag','admin'];
+  let cardsPrefT = null;                                   // tournament to preselect on the Play forms (set when arriving from the pick page)
   let pk = null;                                           // the open pick page: { name, pin, t, golfers, used, cur, forced, sel }
   function show(view) {
     if (view === 'pick' && !pk) view = 'board';             // the pick page only opens from This Week (it needs an owner, a PIN and a tournament)
@@ -1194,6 +1205,14 @@
   }
   function renderPick() {
     const { t, golfers } = pk, q = plain($('pkSearch').value.trim());
+    $('pkCard').classList.toggle('hidden', !!pk.done); $('pkDone').classList.toggle('hidden', !pk.done);
+    if (pk.done) {                                           // the pick went through: offer the hand before going back
+      const r = pk.done;
+      $('pkBar').classList.add('hidden');
+      $('pkDoneTitle').textContent = `✓ ${r.golfer} is in`;
+      $('pkDoneSub').textContent = `${pk.name}, ${r.golfer} is your golfer for the ${r.tournament}${r.replaced && r.replaced !== r.golfer ? ` (replaced ${r.replaced})` : ''}. You can change it until ${fmtWhen(r.lock_at)}.`;
+      return;
+    }
     $('pkTitle').textContent = `Choose your golfer — ${t.name}`;
     $('pkSub').innerHTML = golfers.length
       ? `${esc(pk.name)}, tap a golfer and lock it in. ${golfers.length} players in the field, best world ranking first. Picks lock ${fmtWhen(t.lock_at)}.${pk.fetched ? ` <span class="muted">Field checked ${fmtWhen(pk.fetched)}.</span>` : ''}`
@@ -1217,9 +1236,9 @@
     btn.disabled = true;
     try {
       const r = await rpc('submit_pick', { p_owner: pk.name, p_pin: pk.pin, p_tournament_id: pk.t.id, p_golfer: golfer });
-      pk.sel = null; show('board'); $('pickCard').scrollIntoView({ block: 'center' });
+      pk.sel = null; pk.done = r; renderPick(); $('view-pick').scrollIntoView();      // "play any cards?" before going back
       msg('pickMsg', `${r.golfer} is in for the ${r.tournament}${r.replaced && r.replaced !== r.golfer ? ` (replaced ${r.replaced})` : ''}. You can change it until ${fmtWhen(r.lock_at)}.`, 'ok');
-      await loadBoard();
+      loadBoard().catch(() => {});
     } catch (e) { msg('pkMsg', e.message, 'err'); }
     finally { btn.disabled = false; }
   }
@@ -1231,6 +1250,11 @@
     pk.sel = pk.sel === b.dataset.g ? null : b.dataset.g; msg('pkMsg', ''); renderPick();
   });
   $('pkCancel').addEventListener('click', () => { pk.sel = null; renderPick(); });
+  $('pkNoCards').addEventListener('click', () => { show('board'); $('pickCard').scrollIntoView({ block: 'center' }); });
+  $('pkToCards').addEventListener('click', () => {         // straight into the hand, signed in, with this tournament preselected on every Play form
+    $('cardsOwner').value = pk.name; $('cardsPin').value = pk.pin; cardsPrefT = pk.t.id; msg('cardsMsg', '');
+    show('cards'); $('view-cards').scrollIntoView();
+  });
   $('pkConfirm').addEventListener('click', () => sendPick(pk?.sel, $('pkConfirm')));
   $('pickSubmit').addEventListener('click', () => sendPick($('pickGolfer').value.trim(), $('pickSubmit')));   // "not on the list" fallback
 
@@ -1317,6 +1341,7 @@
         }
         return tcgHTML(c, foot);
       }).join('') || '<div class="card" style="grid-column:1/-1"><div class="empty">Your hand is empty. The commissioner deals cards when the spirit moves him.</div></div>';
+      if (cardsPrefT) $('hand').querySelectorAll('.play-t').forEach(sel => { if ([...sel.options].some(o => Number(o.value) === cardsPrefT)) sel.value = cardsPrefT; });
       fitCards($('hand')); $('hand').querySelectorAll('.cardwrap').forEach(updTees);
     } catch (e) { $('hand').innerHTML = ''; msg('cardsMsg', e.message, 'err'); }
   }
