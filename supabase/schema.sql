@@ -647,13 +647,14 @@ begin
 end $$;
 
 -- ---------- Booster packs (RULES.md) -------------------------------------------
--- Slot odds: cards 1–3 common 80% / rare 20%; card 4 common 50 / rare 40 / legendary 10; card 5 rare 70 / legendary 25 / mythic 5.
+-- Slot odds: cards 1–3 common 80% / rare 20%; card 4 common 50 / rare 45 / legendary 5; card 5 rare 85 / legendary 12.5 / mythic 2.5.
+-- (Dec 10 2026: George halved the Legendary and Mythic odds; the difference went to Rare. Before: card 4 50/40/10, card 5 70/25/5.)
 create or replace function _pack_tier(p_slot int) returns text language plpgsql volatile as $$
 declare r numeric := random();
 begin
   if p_slot <= 3 then return case when r < 0.20 then 'rare' else 'common' end;
-  elsif p_slot = 4 then return case when r < 0.10 then 'legendary' when r < 0.50 then 'rare' else 'common' end;
-  else return case when r < 0.05 then 'mythic' when r < 0.30 then 'legendary' else 'rare' end;
+  elsif p_slot = 4 then return case when r < 0.05 then 'legendary' when r < 0.50 then 'rare' else 'common' end;
+  else return case when r < 0.025 then 'mythic' when r < 0.15 then 'legendary' else 'rare' end;
   end if;
 end $$;
 

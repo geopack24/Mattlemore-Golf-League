@@ -38,8 +38,8 @@ The commissioner's rulings, in the order they were made. Every rule here is enfo
 ## Booster packs *(Sep 22 2026)*
 15. At the end of every tournament (midnight ET after day 4) **every owner receives one booster pack of 5 cards**,
     drawn at random from the card library. Pack cards go straight into the owner's hand.
-16. Pack odds by slot: cards 1–3 are Common 80% / Rare 20%; card 4 is Common 50% / Rare 40% / Legendary 10%;
-    card 5 is guaranteed Rare or better: Rare 70% / Legendary 25% / Mythic 5%. If the library has no card of the
+16. Pack odds by slot *(Legendary and Mythic odds halved Dec 10 2026)*: cards 1–3 are Common 80% / Rare 20%; card 4 is Common 50% / Rare 45% / Legendary 5%;
+    card 5 is guaranteed Rare or better: Rare 85% / Legendary 12.5% / Mythic 2.5%. If the library has no card of the
     rolled tier, the next tier down is used. The same design can appear more than once.
 17. Pack pulls are announced on Discord by rarity only (the cards themselves stay secret until played).
 
