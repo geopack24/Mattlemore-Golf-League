@@ -57,3 +57,8 @@ The commissioner's rulings, in the order they were made. Every rule here is enfo
 20. Some cards can only be played in a week **Jim Nantz is on the CBS call** (for example *Jim Nantz, Mythic Broadcaster*).
     Which weeks those are is set by the commissioner under Schedule ("Jim Nantz on the call"), from the published TV
     schedule, and can be corrected during the season if he skips a week. The site refuses the card on any other week.
+
+## Card rulings *(Dec 10 2026)*
+21. ***Cart Path Only*** ("If there is a suspension of play on that day, ALL opponents take a 1 stroke penalty"):
+    "opponents" means **the other owners in the league**. Each opposing owner's golfer takes the 1-stroke penalty;
+    the rest of the tournament field is not touched, and neither is the golfer of the owner who played the card.
