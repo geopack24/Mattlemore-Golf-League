@@ -133,6 +133,17 @@ alter table packs enable row level security;
 alter table packs add column if not exists revealed_at timestamptz;   -- when the owner opened it on the site (cards stay hidden in My Cards until then)
 alter table cards add column if not exists pack_id int references packs(id) on delete set null;   -- set when the card came out of a pack
 
+-- The field for an upcoming tournament, in world-ranking order (written by the field edge function; the pick page reads it)
+create table if not exists fields (
+  tournament_id int primary key references tournaments(id) on delete cascade,
+  event_id    text,
+  event_name  text,
+  fetched_at  timestamptz not null default now(),
+  ranks_at    timestamptz,                        -- when the world ranks were last looked up
+  golfers     jsonb not null default '[]'         -- [{name, rank}] sorted by rank; rank null = not in the world ranking
+);
+alter table fields enable row level security;
+
 create table if not exists champions (           -- The White Stag Club: one league champion per season
   season int primary key,
   owner  text not null,                           -- free text: past winners may not be current owners
@@ -558,6 +569,28 @@ begin
                        headers := jsonb_build_object('Content-Type', 'application/json', 'x-announce-key', akey),
                        timeout_milliseconds := 30000);
 end $$;
+
+-- Run by pg_cron every two hours: while a tournament is within 8 days and its picks are still open, ask the field
+-- edge function to refresh who is playing and their world rank.
+create or replace function sync_field() returns bigint
+language plpgsql security definer set search_path = public, extensions as $$
+declare akey text; url text;
+begin
+  if not exists (select 1 from tournaments tt where tt.lock_at > now() and tt.start_date <= current_date + 8) then return null; end if;
+  select value into akey from settings where key = 'announce_key';
+  select value into url  from settings where key = 'field_url';
+  if coalesce(akey, '') = '' or coalesce(url, '') = '' then return null; end if;
+  return net.http_post(url := url, body := '{}'::jsonb,
+                       headers := jsonb_build_object('Content-Type', 'application/json', 'x-announce-key', akey),
+                       timeout_milliseconds := 60000);
+end $$;
+
+-- The pick page: everyone playing this tournament, best world rank first. Null until the field has been posted.
+create or replace function tournament_field(p_tournament_id int) returns json
+language sql stable security definer set search_path = public, extensions as $$
+  select json_build_object('event', f.event_name, 'fetched_at', f.fetched_at, 'golfers', f.golfers)
+    from fields f where f.tournament_id = p_tournament_id;
+$$;
 
 -- ---------- Backups -----------------------------------------------------------
 -- Everything the league would need to rebuild: owners (no PIN hashes), schedule, the card library with art, dealt cards,
@@ -1369,6 +1402,8 @@ begin
   perform cron.schedule('announce-locks', '*/5 * * * *', 'select public.announce_locked()');
   if exists (select 1 from cron.job where jobname = 'sync-scores') then perform cron.unschedule('sync-scores'); end if;
   perform cron.schedule('sync-scores', '*/10 * * * *', 'select public.sync_scores()');
+  if exists (select 1 from cron.job where jobname = 'sync-field') then perform cron.unschedule('sync-field'); end if;
+  perform cron.schedule('sync-field', '23 */2 * * *', 'select public.sync_field()');
   if exists (select 1 from cron.job where jobname = 'award-packs') then perform cron.unschedule('award-packs'); end if;
   perform cron.schedule('award-packs', '17 * * * *', 'select public.award_due_packs()');
   if exists (select 1 from cron.job where jobname = 'backup-daily') then perform cron.unschedule('backup-daily'); end if;
@@ -1383,13 +1418,13 @@ revoke execute on function _check_admin(text) from public, anon, authenticated;
 revoke execute on function _oname(int), _note(jsonb, text, text), scored_points(int) from public, anon, authenticated;
 drop function if exists _discord_post(text);
 revoke execute on function _discord_message(int), _discord_cards(int), _discord_post(int), announce_locked() from public, anon, authenticated;
-revoke execute on function _autofill_winnings(int), sync_scores(), _discord_text(text), _award_packs(int), award_due_packs(), _packs_message(int),
+revoke execute on function _autofill_winnings(int), sync_scores(), sync_field(), _discord_text(text), _award_packs(int), award_due_packs(), _packs_message(int),
                            _pack_tier(int), _pick_library_card(text), _copies_held(int), _at_copy_cap(card_library), _export_all(), snapshot_backup() from public, anon, authenticated;
 grant execute on function _discord_message(int), _discord_cards(int), _autofill_winnings(int), _award_packs(int) to service_role;   -- the edge functions
-grant all on live_scores, packs to service_role;
+grant all on live_scores, packs, fields to service_role;
 grant execute on function
   current_season(), list_owners(), list_tournaments(int), list_golfers(), tournament_board(int), tournament_cards(int),
-  revealed_card_names(), revealed_card(text), tournament_penalties(int), live_board(int), admin_autofill_winnings(text, int), open_pack(text, text, int),
+  revealed_card_names(), revealed_card(text), tournament_penalties(int), live_board(int), tournament_field(int), admin_autofill_winnings(text, int), open_pack(text, text, int),
   my_cards(text, text), my_constraints(text, text, int), play_card(text, text, int, int, text), unplay_card(text, text, int),
   admin_deal_card(text, text, text, text, text, jsonb, text, text, text, boolean), admin_list_cards(text), admin_revoke_card(text, int),
   admin_list_library(text), admin_save_library_card(text, int, text, text, text, jsonb, text, text, text, boolean, text, boolean, int, int, boolean), admin_award_packs(text, int), admin_review_library_card(text, int), admin_export(text), admin_backup_info(text), admin_import_library(text, jsonb),

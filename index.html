@@ -134,6 +134,20 @@
   .kpi span{font-family:var(--display);font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1.2px}
   .scroll{overflow-x:auto}
   .hidden{display:none!important}
+  /* pick-a-golfer page: the field in world-ranking order */
+  .pk-list{columns:250px;column-gap:10px;margin-top:16px}
+  .pk{display:flex;align-items:center;gap:10px;width:100%;break-inside:avoid;margin:0 0 6px;padding:9px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer;
+    background:linear-gradient(180deg,rgba(6,10,9,.88),rgba(4,7,6,.96));border:1px solid var(--line);border-radius:6px}
+  .pk:hover:not(:disabled){border-color:var(--gold)}
+  .pk-rank{flex:0 0 40px;font-family:var(--display);font-weight:700;font-size:14px;color:var(--gold);text-align:right;font-variant-numeric:tabular-nums}
+  .pk-name{flex:1 1 auto;min-width:0}
+  .pk-tag{flex:0 0 auto;font-size:12px;color:var(--muted);font-style:italic;max-width:46%;text-align:right}
+  .pk.cur{border-color:var(--leaf)} .pk.cur .pk-tag{color:var(--leaf)}
+  .pk.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 14px var(--gold-glow)}
+  .pk:disabled{opacity:.45;cursor:not-allowed}
+  .pk-bar{position:sticky;bottom:10px;z-index:5;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;margin:0 0 18px;
+    border:1px solid var(--gold);border-radius:8px;background:rgba(8,12,11,.97);box-shadow:0 -8px 26px rgba(0,0,0,.75),0 0 18px var(--gold-glow)}
+  .pk-bar b{color:var(--gold)}
   .rank{width:34px;color:var(--muted);font-family:var(--display);font-size:14px}
   .rank.top{color:var(--gold);font-weight:900;text-shadow:0 0 12px var(--gold-glow)}
   .muted{color:var(--muted)}
@@ -481,9 +495,8 @@
           <div class="f"><label>Owner</label><select id="pickOwner"></select></div>
           <div class="f sm"><label>PIN</label><input id="pickPin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"></div>
         </div>
-        <div class="row" style="margin-top:10px">
-          <div class="f"><label>Golfer</label><input id="pickGolfer" list="golferList" placeholder="Start typing a name…" autocomplete="off"><datalist id="golferList"></datalist></div>
-          <div><button class="btn" id="pickSubmit">Lock it in</button></div>
+        <div class="row" style="margin-top:14px">
+          <div><button class="btn" id="pickOpen">Choose your golfer</button></div>
         </div>
         <div class="hint" id="usedHint"></div>
         <div id="pickMsg"></div>
@@ -495,6 +508,31 @@
         <div class="scroll"><table id="boardTable"><thead><tr><th>Owner</th><th>Status</th><th id="boardGolferHead" class="hidden">Golfer</th><th class="num hidden" id="boardPtsHead">Points</th></tr></thead><tbody></tbody></table></div>
         <div id="boardCards"></div>
       </div>
+    </div>
+  </section>
+
+  <!-- ================= PICK A GOLFER (opened from This Week) ================= -->
+  <section id="view-pick" class="hidden">
+    <div class="card">
+      <div class="row" style="align-items:center;justify-content:space-between">
+        <h2 id="pkTitle" style="margin:0">Choose your golfer</h2>
+        <div><button class="btn ghost" id="pkBack">‹ Back to This Week</button></div>
+      </div>
+      <p class="sub" id="pkSub" style="margin-top:8px"></p>
+      <div id="pkWarn"></div>
+      <div class="row" id="pkSearchRow"><div class="f"><label>Find a golfer</label><input id="pkSearch" placeholder="Type part of a name…" autocomplete="off"></div></div>
+      <div class="pk-list" id="pkList"></div>
+      <details id="pkManual" style="margin-top:14px"><summary class="muted" style="cursor:pointer">Golfer not on the list?</summary>
+        <div class="row" style="margin-top:8px">
+          <div class="f"><label>Golfer</label><input id="pickGolfer" list="golferList" placeholder="Full name, spelled the way ESPN shows it" autocomplete="off"><datalist id="golferList"></datalist></div>
+          <div><button class="btn" id="pickSubmit">Lock it in</button></div>
+        </div>
+      </details>
+      <div id="pkMsg"></div>
+    </div>
+    <div class="pk-bar hidden" id="pkBar">
+      <span id="pkBarText"></span>
+      <span><button class="btn" id="pkConfirm">Lock it in</button> <button class="btn ghost" id="pkCancel">Cancel</button></span>
     </div>
   </section>
 
@@ -740,7 +778,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-09-04';
+  const BUILD = '2026-12-10-01';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -995,11 +1033,13 @@
   if (/[?&]zones=1/.test(location.search)) document.documentElement.classList.add('zones');   // ?zones=1 outlines every text box on the cards (for tuning the frames)
   let fitTimer; window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitCards(), 150); });
 
-  const views = ['board','standings','mine','cards','season','stag','admin'];
+  const views = ['board','pick','standings','mine','cards','season','stag','admin'];
+  let pk = null;                                           // the open pick page: { name, pin, t, golfers, used, cur, forced, sel }
   function show(view) {
+    if (view === 'pick' && !pk) view = 'board';             // the pick page only opens from This Week (it needs an owner, a PIN and a tournament)
     views.forEach(v => $('view-' + v).classList.toggle('hidden', v !== view));
     fitCards($('view-' + view));                            // cards rendered while this view was hidden could not be measured then
-    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === (view === 'pick' ? 'board' : view)));
     location.hash = view;
     const r = recall();
     if (r.name && !$('mineOwner').value) { $('mineOwner').value = r.name; $('minePin').value = r.pin; }
@@ -1010,6 +1050,10 @@
       cards: () => { if ($('cardsOwner').value && $('cardsPin').value) loadCards(); }})[view]?.();
   }
   $('nav').addEventListener('click', e => { if (e.target.dataset.view) show(e.target.dataset.view); });
+  window.addEventListener('hashchange', () => {             // the browser's Back button leaves the pick page
+    const v = location.hash.replace('#', '');
+    if (views.includes(v) && $('view-' + v).classList.contains('hidden')) show(v);
+  });
 
   // ---- shared data ----
   let tournaments = [], owners = [], season = null;
@@ -1123,19 +1167,72 @@
   $('boardTournament').addEventListener('change', () => { $('boardTournament').dataset.sel = $('boardTournament').value; loadBoard().catch(e => msg('pickMsg', e.message, 'err')); });
   $('pickPin').addEventListener('change', refreshUsedHint);
   $('pickOwner').addEventListener('change', refreshUsedHint);
-  $('pickSubmit').addEventListener('click', async () => {
-    const name = $('pickOwner').value, pin = $('pickPin').value, golfer = $('pickGolfer').value.trim();
-    if (!name || !pin || !golfer) return msg('pickMsg', 'Choose your name, enter your PIN and a golfer.', 'err');
-    $('pickSubmit').disabled = true;
+
+  // ---- PICK A GOLFER: the field for the selected tournament, best world ranking first ----
+  const gkey = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();                     // same as picks.golfer_key
+  const plain = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/gi, 'o').toLowerCase();   // search ignores accents
+  async function openPick() {
+    const name = $('pickOwner').value, pin = $('pickPin').value, tid = Number($('boardTournament').value);
+    const t = tournaments.find(x => x.id === tid);
+    if (!name || !pin) return msg('pickMsg', 'Choose your name and enter your PIN first.', 'err');
+    if (!t) return;
+    $('pickOpen').disabled = true;
     try {
-      const r = await rpc('submit_pick', { p_owner: name, p_pin: pin, p_tournament_id: Number($('boardTournament').value), p_golfer: golfer });
-      remember(name, pin);
-      msg('pickMsg', `${r.golfer} is in for the ${r.tournament}${r.replaced && r.replaced !== r.golfer ? ` (replaced ${r.replaced})` : ''}. You can change it until ${fmtWhen(r.lock_at)}.`, 'ok');
-      $('pickGolfer').value = '';
-      await loadBoard();
+      const [mine, cons, field] = await Promise.all([
+        rpc('my_picks', { p_owner: name, p_pin: pin, p_season: t.season }),
+        rpc('my_constraints', { p_owner: name, p_pin: pin, p_tournament_id: tid }),
+        rpc('tournament_field', { p_tournament_id: tid }).catch(() => null)]);
+      remember(name, pin); msg('pickMsg', '');
+      pk = { name, pin, t, cons, sel: null, fetched: field?.fetched_at || null, golfers: field?.golfers || [],
+             used: new Map(mine.filter(p => p.tournament_id !== tid).map(p => [gkey(p.golfer), p.tournament])),
+             cur: mine.find(p => p.tournament_id === tid)?.golfer || null,
+             forced: cons.find(k => k.golfer)?.golfer || null };
+      $('pkSearch').value = ''; $('pickGolfer').value = ''; msg('pkMsg', '');
+      renderPick(); show('pick'); $('view-pick').scrollIntoView();
     } catch (e) { msg('pickMsg', e.message, 'err'); }
-    finally { $('pickSubmit').disabled = false; }
+    finally { $('pickOpen').disabled = false; }
+  }
+  function renderPick() {
+    const { t, golfers } = pk, q = plain($('pkSearch').value.trim());
+    $('pkTitle').textContent = `Choose your golfer — ${t.name}`;
+    $('pkSub').innerHTML = golfers.length
+      ? `${esc(pk.name)}, tap a golfer and lock it in. ${golfers.length} players in the field, best world ranking first. Picks lock ${fmtWhen(t.lock_at)}.${pk.fetched ? ` <span class="muted">Field checked ${fmtWhen(pk.fetched)}.</span>` : ''}`
+      : `The field for the ${esc(t.name)} has not been posted yet — it usually appears early in tournament week. Until then you can type a golfer below. Picks lock ${fmtWhen(t.lock_at)}.`;
+    $('pkWarn').innerHTML = pk.cons.map(k => `<div class="msg err" style="margin:0 0 10px">⚠ <b>${esc(k.card)}</b> has been played on you this week${k.golfer ? ` — you must pick <b>${esc(k.golfer)}</b>` : ''}${Number(k.pct) ? ` (${k.pct}% to your points)` : ''}.</div>`).join('');
+    $('pkSearchRow').classList.toggle('hidden', !golfers.length);
+    if (!golfers.length) $('pkManual').open = true;
+    const shown = golfers.filter(g => !q || plain(g.name).includes(q));
+    $('pkList').innerHTML = shown.map(g => {
+      const k = gkey(g.name), usedAt = pk.used.get(k), isCur = pk.cur && gkey(pk.cur) === k;
+      const blocked = pk.forced ? gkey(pk.forced) !== k : !!usedAt;      // a forced pick overrides everything; otherwise no golfer twice in a season
+      const tag = isCur ? 'your pick' : usedAt && !pk.forced ? `used · ${usedAt}` : '';
+      return `<button type="button" class="pk${isCur ? ' cur' : ''}${pk.sel === g.name ? ' sel' : ''}" data-g="${esc(g.name)}"${blocked ? ' disabled' : ''}>
+        <span class="pk-rank">${g.rank ?? '—'}</span><span class="pk-name">${esc(g.name)}</span>${tag ? `<span class="pk-tag">${esc(tag)}</span>` : ''}</button>`;
+    }).join('') || (golfers.length ? '<p class="muted">No golfer in this field matches that.</p>' : '');
+    $('pkBar').classList.toggle('hidden', !pk.sel);
+    if (pk.sel) $('pkBarText').innerHTML = `Lock in <b>${esc(pk.sel)}</b> for the ${esc(t.name)}?${pk.cur && gkey(pk.cur) !== gkey(pk.sel) ? ` <span class="muted">Replaces ${esc(pk.cur)}.</span>` : ''}`;
+  }
+  async function sendPick(golfer, btn) {
+    if (!pk || !golfer) return msg('pkMsg', 'Choose a golfer first.', 'err');
+    btn.disabled = true;
+    try {
+      const r = await rpc('submit_pick', { p_owner: pk.name, p_pin: pk.pin, p_tournament_id: pk.t.id, p_golfer: golfer });
+      pk.sel = null; show('board'); $('pickCard').scrollIntoView({ block: 'center' });
+      msg('pickMsg', `${r.golfer} is in for the ${r.tournament}${r.replaced && r.replaced !== r.golfer ? ` (replaced ${r.replaced})` : ''}. You can change it until ${fmtWhen(r.lock_at)}.`, 'ok');
+      await loadBoard();
+    } catch (e) { msg('pkMsg', e.message, 'err'); }
+    finally { btn.disabled = false; }
+  }
+  $('pickOpen').addEventListener('click', openPick);
+  $('pkBack').addEventListener('click', () => { show('board'); $('pickCard').scrollIntoView({ block: 'center' }); });
+  $('pkSearch').addEventListener('input', () => { if (pk) renderPick(); });
+  $('pkList').addEventListener('click', e => {
+    const b = e.target.closest('.pk'); if (!b || b.disabled || !pk) return;
+    pk.sel = pk.sel === b.dataset.g ? null : b.dataset.g; msg('pkMsg', ''); renderPick();
   });
+  $('pkCancel').addEventListener('click', () => { pk.sel = null; renderPick(); });
+  $('pkConfirm').addEventListener('click', () => sendPick(pk?.sel, $('pkConfirm')));
+  $('pickSubmit').addEventListener('click', () => sendPick($('pickGolfer').value.trim(), $('pickSubmit')));   // "not on the list" fallback
 
   // ---- STANDINGS ----
   async function loadStandings() {
