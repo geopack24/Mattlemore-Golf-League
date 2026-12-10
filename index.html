@@ -222,7 +222,7 @@
   .mc .mc-art .crest{width:50%;height:50%;opacity:.85}
   /* (Dec 9 2026) explicit layers. The designer positions the art <img> absolutely; without a stacking context on .mc-art that image
      joined the card's own layer list and George's Chrome drew it over the frame. Order: art 0 < frame 1 < lettering 2 < foil 3. */
-  .mc .mc-art{z-index:0;isolation:isolate} .mc>.mc-frame{z-index:1} .mc .mc-text,.mc .mc-coll,.mc .mc-cost{z-index:2} .mc .holo{z-index:3}
+  .mc .mc-art{z-index:0;isolation:isolate} .mc>.mc-frame{z-index:1} .mc .mc-text,.mc .mc-coll,.mc .mc-cost{z-index:2} .mc .holo{z-index:3} .mc:has(.holo) .mc-text{z-index:4}
   /* The frame PNG is the only in-flow child: its intrinsic 2:3 sets the card's height in every browser, so the bars and the
      cqw-sized lettering always agree. (Relying on aspect-ratio inside a flex column let some browsers squash the card.) */
   .mc>.mc-frame{position:relative;display:block;width:100%;height:auto;pointer-events:none;filter:saturate(.78) brightness(.9) contrast(1.06)}   /* tone the painted frames down to match the gritty site */
@@ -272,16 +272,17 @@
   .mc.tier-rare{--ts:#4a5d85}
   .mc.tier-legendary{--ts:#6b4a9a}
   .mc.tier-mythic{--ts:#b5581c}
-  /* the foil is masked to the frame's opaque pixels, minus the parchment text panel (second mask layer, composited out) so rules text never gets tinted.
-     NB mask-position % is relative to the leftover space, so the panel box 11.2%/62.4% 79%×25.6% becomes position 53.33% 83.87% */
+  /* the foil covers the whole card (Dec 10 2026): the frame's opaque pixels (border, bars, parchment panel) plus the art window, which is a hole in the
+     frame PNG and so gets its own mask layer. NB mask-position % is relative to the leftover space, so the art box 7.8%/12.1% 85.5%×44.7% becomes position
+     53.79% 21.88%. The rules text itself is lifted above the foil (z-index 4) so the parchment shimmers but the letters stay crisp. */
   .mc .holo{inset:0;pointer-events:none;mix-blend-mode:screen;opacity:.7;
-    -webkit-mask:var(--frame) center/100% 100% no-repeat,linear-gradient(#000,#000) 53.33% 83.87%/79% 25.6% no-repeat;-webkit-mask-composite:xor;
-    mask:var(--frame) center/100% 100% no-repeat,linear-gradient(#000,#000) 53.33% 83.87%/79% 25.6% no-repeat;mask-composite:exclude;
+    -webkit-mask:var(--frame) center/100% 100% no-repeat,linear-gradient(#000,#000) 53.79% 21.88%/85.5% 44.7% no-repeat;-webkit-mask-composite:source-over;
+    mask:var(--frame) center/100% 100% no-repeat,linear-gradient(#000,#000) 53.79% 21.88%/85.5% 44.7% no-repeat;mask-composite:add;
     background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 43%,rgba(122,240,255,.22) 48%,rgba(255,122,217,.22) 53%,rgba(165,255,138,.16) 58%,transparent 72%);
     background-size:260% 260%;background-position:var(--hx,0%) var(--hy,0%);animation:holoSheen 6s ease-in-out infinite}
   .mc.tilting .holo{animation:none}
   /* Mythic: a much louder foil — brighter sheen, a second layer of fine rainbow banding that slides the other way, a slow hue
-     cycle, and twinkling sparkles — all still masked to the frame so the art and text panels stay clean */
+     cycle, and twinkling sparkles — across the whole card, art and text panel included */
   .mc.tier-mythic .holo{opacity:.95;filter:saturate(1.6) brightness(1.12);
     background:linear-gradient(115deg,transparent 26%,rgba(255,255,255,.30) 40%,rgba(120,240,255,.46) 45%,rgba(255,110,220,.46) 50%,rgba(255,220,90,.40) 55%,rgba(140,255,150,.34) 60%,transparent 74%),
                repeating-linear-gradient(100deg,rgba(255,70,70,.13) 0 3%,rgba(255,200,60,.13) 3% 6%,rgba(90,255,130,.13) 6% 9%,rgba(70,180,255,.13) 9% 12%,rgba(220,90,255,.13) 12% 15%);
@@ -794,7 +795,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-10-03';
+  const BUILD = '2026-12-10-04';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
