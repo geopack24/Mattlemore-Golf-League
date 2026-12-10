@@ -795,7 +795,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-10-04';
+  const BUILD = '2026-12-10-05';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -994,11 +994,11 @@
     const src = wrap.querySelector('.mc'); if (!src) throw new Error('There is no card here to copy.');
     const tier = [...src.classList].find(c => c.startsWith('tier-')) || 'tier-common';
     const mc = src.cloneNode(true);
-    mc.className = `mc ${tier} tilting`;                           // no status dimming; "tilting" freezes the foil so it can be posed below
+    mc.className = `mc ${tier}`;                                   // no status dimming
     mc.removeAttribute('data-ro'); mc.style.transform = ''; mc.style.filter = 'none';
-    mc.style.setProperty('--hx', '50%'); mc.style.setProperty('--hy', '50%');   // sheen across the middle of the card
+    mc.querySelector('.holo')?.remove();                           // the copied picture is the plain card: no holo foil on Legendary/Mythic (George, Dec 10 2026)
     const frame = mc.querySelector('.mc-frame'), frameURL = await asDataURL(frame.src);
-    frame.src = frameURL; if (mc.querySelector('.holo')) mc.style.setProperty('--frame', `url("${frameURL}")`);   // the foil's mask; skipped on Common/Rare to keep the SVG small
+    frame.src = frameURL;
     const live = src.querySelector('.mc-art > img, .mc-art > video'), art = mc.querySelector('.mc-art > img, .mc-art > video');
     if (live && art) {
       const still = document.createElement('img'); still.style.cssText = live.style.cssText; still.alt = '';
