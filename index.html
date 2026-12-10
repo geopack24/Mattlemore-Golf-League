@@ -365,6 +365,12 @@
   .po-card.flipped.tier-legendary .po-front{filter:drop-shadow(0 0 26px rgba(170,90,255,.95));animation:revealPulse 1.2s ease-out}
   .po-card.flipped.tier-mythic .po-front{filter:drop-shadow(0 0 34px rgba(255,140,40,1));animation:revealPulse 1.4s ease-out}
   @keyframes revealPulse{0%{transform:rotateY(180deg) scale(1)}35%{transform:rotateY(180deg) scale(1.12)}100%{transform:rotateY(180deg) scale(1)}}
+  /* a revealed card, blown up to read: follows the mouse (hover) or is opened/closed by a tap (touch) */
+  .po-zoom{position:fixed;z-index:6;pointer-events:none;filter:drop-shadow(0 24px 44px rgba(0,0,0,.95));animation:zoomIn .16s ease-out}
+  .po-zoom.sticky{pointer-events:auto;cursor:zoom-out;box-shadow:0 0 0 200vmax rgba(2,3,6,.72)}
+  .po-zoom .cardwrap,.po-zoom .mc{width:100%}
+  @keyframes zoomIn{from{transform:scale(.55);opacity:0}to{transform:none;opacity:1}}
+  .po-card.flipped{cursor:zoom-in}
   .po-flash{position:fixed;inset:0;pointer-events:none;opacity:0}
   .po-flash.legendary{animation:flash .9s ease-out;background:radial-gradient(circle at 50% 50%,rgba(190,120,255,.7),transparent 60%)}
   .po-flash.mythic{animation:flash .9s ease-out;background:radial-gradient(circle at 50% 50%,rgba(255,170,60,.85),transparent 62%)}
@@ -788,7 +794,7 @@
 (() => {
   // Bump on every push. GitHub Pages caches for 10 minutes; on load we peek at the live
   // copy and hop to a cache-busted URL if a newer build is out, so nobody runs stale code.
-  const BUILD = '2026-12-10-02';
+  const BUILD = '2026-12-10-03';
   fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(html => {
     const m = html.match(/const BUILD = '([^']+)'/);
     // a timestamp rides along so a CDN edge that cached ?v=<build> a moment too early can't hand back the stale copy again
@@ -1363,14 +1369,28 @@
           <div class="po-back"><img class="po-crest" src="assets/crest.png" alt=""><span>MGL</span></div>
           <div class="po-front">${tcgHTML(c, null, true)}</div></div></div></div>`).join('')}</div>
       <div class="po-flash"></div>
+      <div class="po-zoom hidden"></div>
       <div class="po-bar hidden"><span class="po-count"></span><button class="btn ghost po-all">Reveal all</button><button class="btn po-done hidden">${replay ? 'Close' : 'Add to hand'}</button></div>
       <button class="po-close" title="Close">✕</button></div>`;
     ov.classList.remove('hidden'); document.body.style.overflow = 'hidden';
     fitCards(ov);
     const pack = ov.querySelector('.po-pack'), cardsEl = ov.querySelector('.po-cards'), bar = ov.querySelector('.po-bar');
-    const count = () => { ov.querySelector('.po-count').textContent = packUI.left ? `${p.cards.length - packUI.left} of ${p.cards.length} revealed — tap a card` : 'All revealed!'; if (!packUI.left) { ov.querySelector('.po-done').classList.remove('hidden'); ov.querySelector('.po-all').classList.add('hidden'); } };
+    const count = () => { ov.querySelector('.po-count').textContent = packUI.left ? `${p.cards.length - packUI.left} of ${p.cards.length} revealed — tap a card` : 'All revealed! Hover or tap a card to read it.'; if (!packUI.left) { ov.querySelector('.po-done').classList.remove('hidden'); ov.querySelector('.po-all').classList.add('hidden'); } };
+    // Blow a revealed card up so it can be read. Mouse: while hovering it. Touch: tap it, tap again to put it down.
+    const zoom = ov.querySelector('.po-zoom'); let pointer = 'mouse', zoomed = null;
+    const hideZoom = () => { zoomed = null; zoom.classList.add('hidden'); zoom.classList.remove('sticky'); };
+    const showZoom = (el, sticky) => {
+      const c = p.cards[Number(el.dataset.i)]; if (!c) return;
+      const W = Math.min(440, innerWidth * .92, innerHeight * .92 * 2 / 3), H = W * 1.5, r = el.getBoundingClientRect();
+      const x = Math.max(8, Math.min(innerWidth - W - 8, r.left + r.width / 2 - W / 2)), y = Math.max(8, Math.min(innerHeight - H - 8, r.top + r.height / 2 - H / 2));
+      if (zoomed !== el) { zoom.innerHTML = tcgHTML(c, null, true); zoomed = el; }
+      zoom.style.cssText = `width:${W}px;left:${x}px;top:${y}px`;
+      zoom.classList.toggle('sticky', !!sticky); zoom.classList.remove('hidden'); fitCards(zoom);
+    };
+    const hoverZoom = el => { if (pointer === 'mouse' && el.classList.contains('flipped') && Date.now() >= (el._readable || 0) && el.matches(':hover')) showZoom(el, false); };
     const flip = el => {
       if (el.classList.contains('flipped')) return;
+      el._readable = Date.now() + 1100; setTimeout(() => hoverZoom(el), 1150);      // let the flip and its glow play before the card grows
       el.classList.add('flipped'); packUI.left--;
       const top = /legendary|mythic/.test(el.className);
       if (top) { const f = ov.querySelector('.po-flash'); f.className = 'po-flash ' + (el.classList.contains('tier-mythic') ? 'mythic' : 'legendary'); setTimeout(() => f.className = 'po-flash', 900); }
@@ -1382,7 +1402,20 @@
       setTimeout(() => { pack.classList.add('hidden'); cardsEl.classList.remove('hidden'); bar.classList.remove('hidden'); count(); fitCards(cardsEl); }, 1150);
     };
     pack.addEventListener('click', openIt); pack.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') openIt(); });
-    cardsEl.addEventListener('click', e => { const c = e.target.closest('.po-card'); if (c) flip(c); });
+    ov.addEventListener('pointerdown', e => { pointer = e.pointerType || 'mouse'; }, true);
+    cardsEl.addEventListener('click', e => {
+      const c = e.target.closest('.po-card'); if (!c) return;
+      if (!c.classList.contains('flipped')) return flip(c);
+      if (pointer !== 'mouse') showZoom(c, true);            // touch: a tap on a revealed card opens it
+    });
+    cardsEl.addEventListener('pointerover', e => {
+      if (e.pointerType !== 'mouse' || zoom.classList.contains('sticky')) return;
+      const c = e.target.closest('.po-card');
+      if (c && c.classList.contains('flipped') && Date.now() >= (c._readable || 0)) showZoom(c, false); else hideZoom();
+    });
+    cardsEl.addEventListener('pointerleave', () => { if (!zoom.classList.contains('sticky')) hideZoom(); });
+    zoom.addEventListener('click', hideZoom);
+    ov.addEventListener('click', e => { if (zoom.classList.contains('sticky') && !e.target.closest('.po-card, .po-zoom')) hideZoom(); });
     ov.querySelector('.po-all').addEventListener('click', () => ov.querySelectorAll('.po-card').forEach((c, i) => setTimeout(() => flip(c), i * 220)));
     ov.querySelector('.po-close').addEventListener('click', closePackUI);
     ov.querySelector('.po-done').addEventListener('click', async () => {
